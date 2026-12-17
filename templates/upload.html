@@ -1,0 +1,390 @@
+{% extends "base.html" %}
+{% block title %}Upload bill · Billbook{% endblock %}
+{% block content %}
+<div class="upload-wrap">
+  <h2>Upload a bill</h2>
+  <p class="muted">Attach a photo or PDF with the <b>+</b> button — or scan the paper bill
+    with the camera button, or take a screenshot of a bill on your screen with the
+    screenshot button (you can also just paste one with <b>Ctrl+V</b>) — add a short
+    description (e.g. <i>"lunch shared by 6 employees, why: client meeting"</i>),
+    then submit. The local AI model reads it for you.</p>
+
+  {% if message %}<div class="alert success">{{ message }}</div>{% endif %}
+  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+
+  <!-- Minimal input bar, like the screenshot: [ + ]  ( description )  [submit] -->
+  <form method="post" action="/upload" enctype="multipart/form-data" class="prompt-bar" id="billForm" novalidate>
+    <label class="plus" title="Attach photo or PDF">
+      <span class="ico">+</span><span class="lbl">Attach</span>
+      <input type="file" name="file" id="fileInput" accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tiff" required hidden />
+    </label>
+    <button type="button" class="cam" id="camBtn" title="Scan the bill with your camera" aria-label="Scan the bill with your camera">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg>
+      <span class="lbl">Camera</span>
+    </button>
+    <button type="button" class="cam" id="shotBtn" title="Take a screenshot of a bill on your screen" aria-label="Take a screenshot of a bill on your screen">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M9 8H7v2M15 8h2v2M9 13H7v-2M15 13h2v-2"/></svg>
+      <span class="lbl">Screenshot</span>
+    </button>
+    <textarea name="description" id="descInput" class="desc" rows="1" placeholder="Describe this bill…" autocomplete="off"></textarea>
+    <button type="submit" class="send" title="Submit"><span class="ico">➤</span><span class="lbl">Submit bill</span></button>
+  </form>
+  <span class="field-err" id="descErr" {{ "hidden" if not desc_error }}>{{ desc_error or "" }}</span>
+  <span class="field-err" id="fileErr" hidden></span>
+  <div class="send-status" id="sendStatus" role="status" hidden>
+    <span class="spinner" aria-hidden="true"></span>
+    Uploading and reading your bill — please wait, this can take a few seconds…
+  </div>
+  <div class="file-chip" id="fileChip"></div>
+  <img id="filePreview" class="file-preview" alt="Bill preview" hidden />
+
+  <!-- Phone fallback: opens the phone's own camera app (works without HTTPS). -->
+  <input type="file" id="camInput" accept="image/*" capture="environment" hidden />
+</div>
+
+<!-- Camera scanner: live picture from the camera, with a Capture button -->
+<div class="modal-overlay" id="camModal" hidden>
+  <div class="modal cam-modal">
+    <h3>Scan bill with camera</h3>
+    <p class="muted" id="camHint">Hold the bill flat, fill the frame, and make sure the text is sharp and well lit.</p>
+    <div class="cam-stage">
+      <video id="camVideo" autoplay playsinline muted></video>
+      <img id="camShot" alt="Captured bill" hidden />
+    </div>
+    <div class="modal-err" id="camErr" hidden></div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="camCancel">Cancel</button>
+      <button type="button" class="btn" id="camSwitch" hidden>Switch camera</button>
+      <button type="button" class="btn" id="camRetake" hidden>Retake</button>
+      <button type="button" class="btn primary modal-save" id="camCapture">Capture</button>
+      <button type="button" class="btn good modal-save" id="camUse" hidden>Use this photo</button>
+    </div>
+  </div>
+</div>
+
+<!-- Screenshot: shows the captured screen so just the bill can be selected -->
+<div class="modal-overlay" id="shotModal" hidden>
+  <div class="modal cam-modal">
+    <h3>Screenshot of the bill</h3>
+    <p class="muted">Drag over the picture to select just the bill (optional), then press
+      <b>Use screenshot</b>. Without a selection the whole picture is used.</p>
+    <div class="shot-stage" id="shotStage">
+      <img id="shotImg" alt="Screenshot" draggable="false" />
+      <div class="shot-sel" id="shotSel" hidden></div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="shotCancel">Cancel</button>
+      <button type="button" class="btn" id="shotClear" hidden>Clear selection</button>
+      <button type="button" class="btn" id="shotAgain">Take again</button>
+      <button type="button" class="btn good modal-save" id="shotUse">Use screenshot</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    const fileInput = document.getElementById('fileInput');
+    const chip = document.getElementById('fileChip');
+    const preview = document.getElementById('filePreview');
+    let previewUrl = null;
+
+    // Show which file is attached (+ a small picture when it is an image).
+    function showChosen() {
+      const f = fileInput.files[0];
+      if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
+      chip.textContent = f ? '📎 ' + f.name : '';
+      if (f && f.type.indexOf('image/') === 0) {
+        previewUrl = URL.createObjectURL(f);
+        preview.src = previewUrl; preview.hidden = false;
+      } else { preview.hidden = true; preview.removeAttribute('src'); }
+    }
+    function attach(file) {             // put a camera photo into the form's file box
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      fileInput.files = dt.files;
+      fileInput.dispatchEvent(new Event('change'));   // shows the file + clears "attach a bill"
+      document.getElementById('descInput').focus();
+    }
+    fileInput.addEventListener('change', showChosen);
+
+    // ---------------- camera ----------------
+    const camBtn = document.getElementById('camBtn');
+    const camInput = document.getElementById('camInput');
+    const modal = document.getElementById('camModal');
+    const video = document.getElementById('camVideo');
+    const shot = document.getElementById('camShot');
+    const err = document.getElementById('camErr');
+    const bCapture = document.getElementById('camCapture'), bUse = document.getElementById('camUse'),
+          bRetake = document.getElementById('camRetake'), bSwitch = document.getElementById('camSwitch');
+    let stream = null, blob = null, facing = 'environment';
+
+    // phone fallback: the photo taken in the phone's camera app becomes the file
+    camInput.addEventListener('change', function () {
+      if (camInput.files.length) attach(camInput.files[0]);
+      camInput.value = '';
+    });
+
+    function stop() {
+      if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+      video.srcObject = null;
+    }
+    function close() { stop(); modal.hidden = true; }
+    function liveMode() {
+      blob = null; shot.hidden = true; video.hidden = false;
+      bCapture.hidden = false; bUse.hidden = true; bRetake.hidden = true;
+    }
+    async function start() {
+      stop(); err.hidden = true; liveMode();
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false,
+        });
+        video.srcObject = stream;
+        const cams = (await navigator.mediaDevices.enumerateDevices())
+          .filter(function (d) { return d.kind === 'videoinput'; });
+        bSwitch.hidden = cams.length < 2;
+      } catch (e) {
+        bCapture.hidden = true; bSwitch.hidden = true;
+        err.textContent = (e && e.name === 'NotAllowedError')
+          ? 'Camera access was blocked. Allow the camera for this page in your browser, then try again.'
+          : 'No camera could be opened on this device. Use the + button to attach a photo instead.';
+        err.hidden = false;
+      }
+    }
+
+    camBtn.addEventListener('click', function () {
+      // The live camera needs a secure page (https, or this computer itself).
+      // Otherwise — e.g. a phone on the office network — use the phone's camera app.
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.isSecureContext)) {
+        camInput.click();
+        return;
+      }
+      modal.hidden = false;
+      start();
+    });
+
+    bCapture.addEventListener('click', function () {
+      if (!video.videoWidth) return;
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      canvas.toBlob(function (b) {
+        if (!b) return;
+        blob = b;
+        shot.src = URL.createObjectURL(b);
+        shot.hidden = false; video.hidden = true;
+        bCapture.hidden = true; bSwitch.hidden = true; bUse.hidden = false; bRetake.hidden = false;
+        stop();                                   // camera light off while reviewing
+      }, 'image/jpeg', 0.92);
+    });
+    bRetake.addEventListener('click', start);
+    bSwitch.addEventListener('click', function () {
+      facing = facing === 'environment' ? 'user' : 'environment';
+      start();
+    });
+    bUse.addEventListener('click', function () {
+      if (!blob) return;
+      const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+      attach(new File([blob], 'camera-' + stamp + '.jpg', { type: 'image/jpeg' }));
+      close();
+    });
+    document.getElementById('camCancel').addEventListener('click', close);
+    modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !modal.hidden) close(); });
+    window.addEventListener('pagehide', stop);
+
+    // ---------------- screenshot ----------------
+    const shotBtn = document.getElementById('shotBtn');
+    const shotModal = document.getElementById('shotModal');
+    const shotStage = document.getElementById('shotStage');
+    const shotImg = document.getElementById('shotImg');
+    const shotSel = document.getElementById('shotSel');
+    const shotClear = document.getElementById('shotClear');
+    let shotCanvas = null;      // the full captured picture
+    let sel = null;             // selected area, as fractions of the picture (0..1)
+    let dragFrom = null;
+
+    function stamp() { return new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14); }
+    function closeShot() { shotModal.hidden = true; shotImg.removeAttribute('src'); shotCanvas = null; }
+    function drawSel() {
+      shotSel.hidden = !sel; shotClear.hidden = !sel;
+      if (!sel) return;
+      shotSel.style.left = (shotImg.offsetLeft + sel.x * shotImg.clientWidth) + 'px';
+      shotSel.style.top = (shotImg.offsetTop + sel.y * shotImg.clientHeight) + 'px';
+      shotSel.style.width = (sel.w * shotImg.clientWidth) + 'px';
+      shotSel.style.height = (sel.h * shotImg.clientHeight) + 'px';
+    }
+    function openShot(canvas) {          // show a captured picture for selecting the bill
+      shotCanvas = canvas; sel = null; drawSel();
+      shotImg.src = canvas.toDataURL('image/png');
+      shotModal.hidden = false;
+    }
+    function point(e) {                  // mouse position as a fraction of the picture
+      const r = shotImg.getBoundingClientRect();
+      return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+               y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+    }
+    shotStage.addEventListener('pointerdown', function (e) {
+      if (!shotCanvas) return;
+      e.preventDefault();
+      dragFrom = point(e); sel = null; drawSel();
+      shotStage.setPointerCapture(e.pointerId);
+    });
+    shotStage.addEventListener('pointermove', function (e) {
+      if (!dragFrom) return;
+      const p = point(e);
+      sel = { x: Math.min(p.x, dragFrom.x), y: Math.min(p.y, dragFrom.y),
+              w: Math.abs(p.x - dragFrom.x), h: Math.abs(p.y - dragFrom.y) };
+      drawSel();
+    });
+    function endDrag() {
+      dragFrom = null;
+      // a tiny drag is a stray click, not a selection
+      if (sel && (sel.w * shotCanvas.width < 20 || sel.h * shotCanvas.height < 20)) { sel = null; drawSel(); }
+    }
+    shotStage.addEventListener('pointerup', endDrag);
+    shotStage.addEventListener('pointercancel', endDrag);
+    window.addEventListener('resize', drawSel);
+    shotClear.addEventListener('click', function () { sel = null; drawSel(); });
+    document.getElementById('shotCancel').addEventListener('click', closeShot);
+    shotModal.addEventListener('click', function (e) { if (e.target === shotModal) closeShot(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !shotModal.hidden) closeShot(); });
+
+    document.getElementById('shotUse').addEventListener('click', function () {
+      if (!shotCanvas) return;
+      let out = shotCanvas;
+      if (sel) {
+        out = document.createElement('canvas');
+        const sx = Math.round(sel.x * shotCanvas.width), sy = Math.round(sel.y * shotCanvas.height);
+        out.width = Math.round(sel.w * shotCanvas.width); out.height = Math.round(sel.h * shotCanvas.height);
+        out.getContext('2d').drawImage(shotCanvas, sx, sy, out.width, out.height, 0, 0, out.width, out.height);
+      }
+      out.toBlob(function (b) {
+        if (!b) return;
+        attach(new File([b], 'screenshot-' + stamp() + '.png', { type: 'image/png' }));
+        closeShot();
+      }, 'image/png');
+    });
+
+    // Ask the browser to share a screen / window / tab and grab one picture of it.
+    async function takeScreenshot() {
+      if (!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia)) {
+        chip.textContent = 'This browser cannot take a screenshot here. Take one yourself ' +
+                           '(Windows: Win+Shift+S), then press Ctrl+V on this page.';
+        return;
+      }
+      let screen = null;
+      try {
+        screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+        const v = document.createElement('video');
+        v.srcObject = screen; v.muted = true;
+        await v.play();
+        // give the browser's "choose what to share" box a moment to disappear
+        await new Promise(function (r) { setTimeout(r, 400); });
+        const canvas = document.createElement('canvas');
+        canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+        canvas.getContext('2d').drawImage(v, 0, 0);
+        if (canvas.width && canvas.height) openShot(canvas);
+      } catch (e) {
+        // the person closed the share box: nothing to do
+        if (!e || e.name !== 'NotAllowedError') {
+          chip.textContent = 'The screenshot could not be taken. Take one yourself ' +
+                             '(Windows: Win+Shift+S), then press Ctrl+V on this page.';
+        }
+      } finally {
+        if (screen) screen.getTracks().forEach(function (t) { t.stop(); });   // stop sharing at once
+      }
+    }
+    shotBtn.addEventListener('click', takeScreenshot);
+    document.getElementById('shotAgain').addEventListener('click', function () { closeShot(); takeScreenshot(); });
+
+    // Paste (Ctrl+V): a screenshot or copied image on the clipboard opens in
+    // the same box, so just the bill can be selected.
+    document.addEventListener('paste', function (e) {
+      if (window.billFormBusy && window.billFormBusy()) { e.preventDefault(); return; }   // bill is being sent
+      const items = (e.clipboardData && e.clipboardData.items) || [];
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].kind === 'file' && items[i].type.indexOf('image/') === 0) {
+          const file = items[i].getAsFile();
+          if (!file) continue;
+          e.preventDefault();
+          const img = new Image();
+          img.onload = function () {
+            const canvas = document.createElement('canvas');
+            canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+            canvas.getContext('2d').drawImage(img, 0, 0);
+            URL.revokeObjectURL(img.src);
+            openShot(canvas);
+          };
+          img.src = URL.createObjectURL(file);
+          return;
+        }
+      }
+    });
+  })();
+</script>
+<script>
+  // Description box: grows as you type so the whole text stays visible.
+  // Enter submits the bill; Shift+Enter starts a new line.
+  (function () {
+    var d = document.getElementById('descInput'), f = document.getElementById('billForm');
+    if (!d || !f) return;
+    function grow() { d.style.height = 'auto'; d.style.height = Math.min(d.scrollHeight + 2, 220) + 'px'; }
+    d.addEventListener('input', grow);
+
+    // Nothing is sent until a bill is attached and described; each problem is
+    // shown right under the box.
+    var dErr = document.getElementById('descErr'), fErr = document.getElementById('fileErr'),
+        file = document.getElementById('fileInput');
+    function show(box, msg) { box.textContent = msg || ''; box.hidden = !msg; }
+    function checkDesc() {
+      var msg = d.value.trim() ? '' : 'Please describe this bill.';
+      show(dErr, msg); d.classList.toggle('has-err', !!msg);
+      return !msg;
+    }
+    function checkFile() {
+      var msg = file.files.length ? '' : 'Please attach a photo or PDF of the bill.';
+      show(fErr, msg);
+      return !msg;
+    }
+    if (!dErr.hidden) d.classList.add('has-err');
+    // Once the bill is on its way, nothing can be clicked or typed until the
+    // next page arrives (the scan can take a few seconds).
+    var send = f.querySelector('.send'), sendLbl = send.querySelector('.lbl'),
+        sendText = sendLbl.textContent, status = document.getElementById('sendStatus');
+    function setLocked(on) {
+      f.classList.toggle('busy', on);
+      f.setAttribute('aria-busy', on ? 'true' : 'false');
+      d.readOnly = on;                       // readOnly, not disabled: the text must still be sent
+      [].forEach.call(f.querySelectorAll('button'), function (b) { b.disabled = on; });
+      sendLbl.textContent = on ? 'Reading bill…' : sendText;
+      status.hidden = !on;
+    }
+    function lock() {
+      // after this click's form data is collected, so the file and text are still sent
+      setTimeout(function () { setLocked(true); d.blur(); }, 0);
+    }
+    window.billFormBusy = function () { return f.classList.contains('busy'); };
+    // coming back with the browser's Back button: the form works again
+    window.addEventListener('pageshow', function (e) { if (e.persisted) setLocked(false); });
+
+    f.addEventListener('submit', function (e) {
+      var okDesc = checkDesc(), okFile = checkFile();
+      if (f.classList.contains('busy')) { e.preventDefault(); return; }   // already sending
+      if (!okDesc || !okFile) { e.preventDefault(); if (!okDesc) d.focus(); return; }
+      lock();
+    });
+    d.addEventListener('input', function () { if (!dErr.hidden) checkDesc(); });
+    file.addEventListener('change', function () { if (!fErr.hidden) checkFile(); });
+    window.addEventListener('resize', grow);
+    d.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        if (f.requestSubmit) f.requestSubmit(); else f.submit();
+      }
+    });
+    grow();
+  })();
+</script>
+{% endblock %}

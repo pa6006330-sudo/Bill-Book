@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.db
+_smoke.db
+uploads/*
+!uploads/.gitkeep
+.venv/
+venv/
+.env
+.secret_key
+.pytest_cache/

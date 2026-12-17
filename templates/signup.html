@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Sign up · Billbook{% endblock %}
+{% block content %}
+<div class="auth-card">
+  <h1>Create account</h1>
+  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+  <form method="post" action="/signup">
+    <label>Full name
+      <input type="text" name="name" value="{{ name or '' }}" required autofocus />
+    </label>
+    <label>Email
+      <input type="email" name="email" value="{{ email or '' }}" required />
+    </label>
+    <label>Password
+      <input type="password" name="password" data-pw required minlength="8" />
+    </label>
+    <label>Role
+      <select name="role" id="roleSelect">
+        <option value="employee" {% if role == 'employee' %}selected{% endif %}>Employee</option>
+        <option value="manager" {% if role == 'manager' %}selected{% endif %}>Manager</option>
+      </select>
+    </label>
+    <label id="mgrCodeField" {% if role != 'manager' %}hidden{% endif %}>Manager secret code
+      <input type="password" name="manager_code" data-pw autocomplete="off"
+             placeholder="Required to create a manager account" />
+      <span class="muted">Provided by your administrator. Required for manager accounts only.</span>
+    </label>
+    <label id="empCodeField" {% if role == 'manager' %}hidden{% endif %}>Employee secret code
+      <input type="password" name="employee_code" data-pw autocomplete="off"
+             placeholder="Ask your manager for this code" />
+      <span class="muted">Provided by your manager. Required for employee accounts.</span>
+    </label>
+    <button type="submit" class="btn primary">Sign up</button>
+  </form>
+  <p class="muted">Already have an account? <a href="/login">Login</a></p>
+</div>
+<script>
+  (function () {
+    var sel = document.getElementById("roleSelect");
+    var mgr = document.getElementById("mgrCodeField");
+    var emp = document.getElementById("empCodeField");
+    if (!sel || !mgr || !emp) return;
+    function sync() {
+      var isMgr = sel.value === "manager";
+      mgr.hidden = !isMgr;
+      emp.hidden = isMgr;
+    }
+    sel.addEventListener("change", sync);
+    sync();
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Forgot password · Billbook{% endblock %}
+{% block content %}
+<div class="auth-card">
+  <h1>📒 Billbook</h1>
+  {% if message %}
+    <div class="alert success">{{ message }}</div>
+  {% else %}
+    <p class="muted">Enter your email. Your manager will be asked to reset your
+      password and will give you a temporary one.</p>
+    <form method="post" action="/forgot-password">
+      <label>Email
+        <input type="email" name="email" required autofocus />
+      </label>
+      <button type="submit" class="btn primary">Ask manager to reset my password</button>
+    </form>
+  {% endif %}
+  <p class="muted"><a href="/login">← Back to login</a></p>
+</div>
+{% endblock %}

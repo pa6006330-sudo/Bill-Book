@@ -1,0 +1,25 @@
+{# Page links under the bills table (config.BILLS_PER_PAGE bills per page). Keeps the filters. #}
+{% if pager.total %}
+<div class="pager">
+  <span class="muted">Showing {{ pager.start + 1 }}–{{ pager.end }} of {{ pager.total }} bill{{ "" if pager.total == 1 else "s" }}</span>
+  {% if pager.pages > 1 %}
+  <nav class="pager-links" aria-label="Bill pages">
+    {% if pager.page > 1 %}
+      <a href="{{ pager.base }}page={{ pager.page - 1 }}#bills">‹ Prev</a>
+    {% else %}
+      <span class="off">‹ Prev</span>
+    {% endif %}
+    {% for n in pager.numbers %}
+      {% if n is none %}<span class="gap">…</span>
+      {% elif n == pager.page %}<span class="current" aria-current="page">{{ n }}</span>
+      {% else %}<a href="{{ pager.base }}page={{ n }}#bills">{{ n }}</a>{% endif %}
+    {% endfor %}
+    {% if pager.page < pager.pages %}
+      <a href="{{ pager.base }}page={{ pager.page + 1 }}#bills">Next ›</a>
+    {% else %}
+      <span class="off">Next ›</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+</div>
+{% endif %}

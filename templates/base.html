@@ -1,0 +1,744 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Billbook{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ STATIC_V }}" />
+</head>
+<body>
+  {% if user %}
+  <header class="topbar">
+    {# phone / tablet: the three-line button opens the menu links #}
+    <button type="button" class="nav-toggle" id="navToggle" aria-label="Menu" aria-controls="topNav" aria-expanded="false">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
+           stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+    </button>
+    <a class="brand" href="/dashboard">📒 Billbook</a>
+    <nav id="topNav">
+      {# shown only inside the slide-in menu (tablet / phone): logo + name and a close button #}
+      <div class="nav-head">
+        <span class="brand">📒 Billbook</span>
+        <button type="button" class="nav-close" id="navClose" aria-label="Close menu">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+      <a href="/dashboard">Dashboard</a>
+      <a href="/upload">Upload bill</a>
+      <a href="/bills/export">Export CSV</a>
+    </nav>
+    <div class="who">
+      {# Notification bell: ALL updates in a dropdown (unread ones highlighted);
+         the red number counts only the unread ones #}
+      {% set notes = recent_notifications(user) %}
+      {% set unread = notes|selectattr("read_at", "none")|list|length %}
+      <div class="bell" id="bell">
+        <button type="button" class="bell-btn" id="bellBtn" aria-haspopup="true" aria-expanded="false"
+                title="{{ unread }} unread update{{ '' if unread == 1 else 's' }}">
+          <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+          </svg>
+          {% if unread %}<span class="bell-count">{{ unread }}</span>{% endif %}
+        </button>
+        <div class="bell-menu" id="bellMenu" hidden>
+          <div class="bell-head">
+            <b>Notifications</b>
+            {% if unread %}
+            <form method="post" action="/notifications/read">
+              <input type="hidden" name="next" value="{{ request.url.path }}" />
+              <button type="submit" class="bell-read">Mark all as read</button>
+            </form>
+            {% endif %}
+          </div>
+          {% if notes %}
+          <ul class="bell-list">
+            {% for n in notes %}
+            <li class="{{ 'unread' if n.read_at is none else 'read' }}">
+              <span class="bell-date">{{ n.created_at.strftime("%d-%b-%Y") if n.created_at else "" }}{% if n.read_at is none %} · new{% endif %}</span>{{ n.message }}
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <div class="bell-empty">No notifications yet.</div>
+          {% endif %}
+        </div>
+      </div>
+      {# User menu: click the name to open Profile / Employees / Logout #}
+      <div class="user-menu" id="userMenu">
+        <button type="button" class="user-btn" id="userBtn" aria-haspopup="true" aria-expanded="false">
+          <span class="badge {{ user.role }}">{{ user.role }}</span>
+          <span class="user-name">{{ user.name }}</span>
+          <svg class="user-caret" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"
+               fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="user-drop" id="userDrop" hidden>
+          <div class="user-drop-head">
+            <b>{{ user.name }}</b>
+            <span class="muted">{{ user.user_code }} · {{ user.email }}</span>
+          </div>
+          <a href="/profile">Profile</a>
+          {% if user.role == "manager" %}<a href="/employees">Employees</a>
+          <a href="/bill-types">Bill types</a>{% endif %}
+          <form method="post" action="/logout" class="logout-form">
+            <button type="submit" class="logout">Logout</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </header>
+  {% endif %}
+
+  {% if user %}
+  <script>
+    // Top-bar dropdowns (notification bell + user menu): click the button to
+    // open/close; opening one closes the other; click elsewhere or Esc closes.
+    (function () {
+      var t = document.getElementById('navToggle'), nav = document.getElementById('topNav');
+      if (!t || !nav) return;
+      function set(open) { nav.classList.toggle('open', open); t.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+      t.addEventListener('click', function (e) { e.stopPropagation(); set(!nav.classList.contains('open')); });
+      var x = document.getElementById('navClose');
+      if (x) x.addEventListener('click', function () { set(false); t.focus(); });
+      document.addEventListener('click', function (e) { if (!nav.contains(e.target)) set(false); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') set(false); });
+      [].forEach.call(nav.querySelectorAll('a'), function (a) {
+        if (a.getAttribute('href') === location.pathname) a.classList.add('current');
+      });
+    })();
+    (function () {
+      var pairs = [['bellBtn', 'bellMenu'], ['userBtn', 'userDrop']].map(function (ids) {
+        return { btn: document.getElementById(ids[0]), menu: document.getElementById(ids[1]) };
+      }).filter(function (p) { return p.btn && p.menu; });
+      function set(p, open) {
+        p.menu.hidden = !open;
+        p.btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      function closeAll(except) { pairs.forEach(function (p) { if (p !== except) set(p, false); }); }
+      pairs.forEach(function (p) {
+        p.btn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          closeAll(p);
+          set(p, p.menu.hidden);
+        });
+        p.menu.addEventListener('click', function (e) { e.stopPropagation(); });
+      });
+      document.addEventListener('click', function () { closeAll(null); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeAll(null); });
+    })();
+  </script>
+  {% endif %}
+
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+
+  <script>
+    // View password: every password box gets an eye button inside it. Clicking
+    // the eye shows what was typed; clicking again hides it.
+    (function () {
+      var EYE = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>';
+      var EYE_OFF = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1"/><path d="M6.6 6.6C3.6 8.5 2 12 2 12s3.5 7 10 7a10.7 10.7 0 0 0 5.4-1.5"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="m2 2 20 20"/></svg>';
+      document.querySelectorAll('input[data-pw]').forEach(function (input) {
+        var wrap = document.createElement('span');
+        wrap.className = 'pw-wrap';
+        input.parentNode.insertBefore(wrap, input);
+        wrap.appendChild(input);
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pw-eye';
+        btn.title = 'Show password';
+        btn.setAttribute('aria-label', 'Show password');
+        btn.innerHTML = EYE;
+        btn.addEventListener('click', function (e) {
+          e.preventDefault();
+          var show = input.type === 'password';
+          input.type = show ? 'text' : 'password';
+          btn.innerHTML = show ? EYE_OFF : EYE;
+          btn.title = show ? 'Hide password' : 'Show password';
+          btn.setAttribute('aria-label', btn.title);
+          input.focus();
+        });
+        wrap.appendChild(btn);
+      });
+    })();
+  </script>
+
+  {% if user %}
+  <!-- Edit-bill popup (Vendor + Shared by only) -->
+  <div class="modal-overlay" id="editModal" hidden>
+    <div class="modal">
+      <h3>Edit bill details</h3>
+      <form id="editForm" method="post">
+        {% if user.role == "manager" %}
+        <div class="edit-desc">
+          <span class="muted">Description</span>
+          <div id="edesc" class="edit-desc-text"></div>
+        </div>
+        {% endif %}
+        <label>Vendor
+          <input type="text" name="vendor" id="ev" placeholder="Vendor name" />
+        </label>
+        {% if user.role == "manager" %}
+        <label>Order / Booking ID
+          <input type="text" name="order_id" id="eoid" placeholder="Order / PNR / Booking no." />
+        </label>
+        <label>Bill type
+          <select name="category" id="ecat">
+            {% set ticons = bill_type_icons() %}
+            {% for c in bill_types() %}<option value="{{ c }}" data-icon="{{ ticons.get(c, '') }}">{{ c|capitalize }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Total price (₹)
+          <input type="number" step="0.01" min="0" name="amount" id="eamt" />
+        </label>
+        <label>Approved value (₹) <span class="muted">— blank = same as total</span>
+          <input type="number" step="0.01" min="0" name="approved_amount" id="eappr" placeholder="e.g. 400" />
+        </label>
+        {% endif %}
+        <label>Shared by (number of people)
+          <input type="number" name="food_share_count" id="efs" min="1" max="9999" step="1" placeholder="1" />
+        </label>
+        <label>Bill date
+          <input type="date" name="bill_date" id="ebd" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="editCancel">Cancel</button>
+          <button type="submit" class="btn primary modal-save">Update</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const overlay = document.getElementById('editModal');
+      const form = document.getElementById('editForm');
+      const ev = document.getElementById('ev');
+      const efs = document.getElementById('efs');
+      const ebd = document.getElementById('ebd');
+      const eoid = document.getElementById('eoid');   // manager-only
+      const ecat = document.getElementById('ecat');   // manager-only
+      const eamt = document.getElementById('eamt');   // manager-only
+      const eappr = document.getElementById('eappr'); // manager-only
+      const edesc = document.getElementById('edesc'); // manager-only (read-only)
+      function close() { overlay.hidden = true; }
+      // Convert the stored free-text date into the YYYY-MM-DD the calendar needs.
+      function pad(n) { return String(n).padStart(2, '0'); }
+      function toISODate(s) {
+        if (!s) return '';
+        s = s.trim();
+        let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);            // YYYY-MM-DD
+        if (m) return `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+        m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);             // DD/MM/YYYY (day-first)
+        if (m) { let y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${pad(m[2])}-${pad(m[1])}`; }
+        m = s.match(/^(\d{1,2})[-\s]([A-Za-z]{3,})[-\s](\d{2,4})$/);        // DD-Mon-YYYY or DD Mon YYYY
+        if (m) {
+          const mo = { jan:1, feb:2, mar:3, apr:4, may:5, jun:6, jul:7, aug:8, sep:9, oct:10, nov:11, dec:12 }[m[2].slice(0,3).toLowerCase()];
+          let y = m[3].length === 2 ? '20' + m[3] : m[3];
+          if (mo) return `${y}-${pad(mo)}-${pad(m[1])}`;
+        }
+        return '';
+      }
+      document.addEventListener('click', function (e) {
+        const btn = e.target.closest('.edit-btn');
+        if (btn) {
+          form.action = btn.dataset.action;
+          ev.value = btn.dataset.vendor || '';
+          efs.value = btn.dataset.food || '1';
+          ebd.value = toISODate(btn.dataset.date || '');
+          if (eoid) eoid.value = btn.dataset.order || '';
+          if (ecat) { ecat.value = btn.dataset.category || ''; if (ecat.selectedIndex < 0) ecat.selectedIndex = ecat.options.length - 1; if (ecat._nsel) ecat._nsel.sync(); }
+          if (eamt) eamt.value = btn.dataset.amount || '';
+          // approved value defaults to the total price until the manager sets a different one
+          if (eappr) eappr.value = btn.dataset.approved || btn.dataset.amount || '';
+          if (edesc) edesc.textContent = btn.dataset.desc || '—';   // read-only description
+          overlay.hidden = false;
+          ev.focus();
+          return;
+        }
+        if (e.target === overlay || e.target.id === 'editCancel') close();
+      });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    })();
+  </script>
+
+  <!-- Remove-bill confirmation popup -->
+  <div class="modal-overlay" id="removeModal" hidden>
+    <div class="modal">
+      <h3>Remove bill <span id="rmBill" class="rj-bill"></span></h3>
+      <p class="msg-body">This permanently deletes the bill and its file. This cannot be undone.</p>
+      <form id="removeForm" method="post">
+        <div class="modal-actions">
+          <button type="button" class="btn" id="removeCancel">Cancel</button>
+          <button type="submit" class="btn bad modal-save">Remove</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const overlay = document.getElementById('removeModal');
+      const form = document.getElementById('removeForm');
+      const billEl = document.getElementById('rmBill');
+      function close() { overlay.hidden = true; }
+      document.addEventListener('click', function (e) {
+        const btn = e.target.closest('.remove-btn');
+        if (btn) {
+          form.action = btn.dataset.action;
+          billEl.textContent = btn.dataset.bill || '';
+          overlay.hidden = false;
+          return;
+        }
+        if (e.target === overlay || e.target.id === 'removeCancel') close();
+      });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    })();
+  </script>
+
+  <!-- Reject-bill popup: manager must give a reason / suggestion -->
+  <div class="modal-overlay" id="rejectModal" hidden>
+    <div class="modal">
+      <h3>Reject bill <span id="rjBill" class="rj-bill"></span></h3>
+      <form id="rejectForm" method="post">
+        <input type="hidden" name="decision" value="rejected" />
+        <label>What is the issue? (suggestion for the employee)
+          <textarea name="note" id="rjNote" rows="3"
+                    placeholder="e.g. Amount doesn't match the receipt total — please re-upload a clear photo."></textarea>
+        </label>
+        <div class="modal-err" id="rjErr" hidden>Please add a reason / suggestion before rejecting.</div>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="rejectCancel">Cancel</button>
+          <button type="submit" class="btn bad modal-save">Reject bill</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const overlay = document.getElementById('rejectModal');
+      const form = document.getElementById('rejectForm');
+      const note = document.getElementById('rjNote');
+      const billEl = document.getElementById('rjBill');
+      const err = document.getElementById('rjErr');
+      function close() { overlay.hidden = true; }
+      document.addEventListener('click', function (e) {
+        const btn = e.target.closest('.reject-btn');
+        if (btn) {
+          form.action = btn.dataset.action;
+          billEl.textContent = btn.dataset.bill || '';
+          note.value = '';
+          err.hidden = true;
+          overlay.hidden = false;
+          note.focus();
+          return;
+        }
+        if (e.target === overlay || e.target.id === 'rejectCancel') close();
+      });
+      // our own validation — no native browser alert bubble
+      form.addEventListener('submit', function (e) {
+        if (!note.value.trim()) {
+          e.preventDefault();
+          err.hidden = false;
+          note.focus();
+        }
+      });
+      note.addEventListener('input', function () { if (note.value.trim()) err.hidden = true; });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    })();
+  </script>
+
+  <!-- Rejection popup: shows the bill image + reason. Manager can update the
+       reason; the employee gets an "Update bill" button to fix & re-apply. -->
+  <div class="modal-overlay" id="msgModal" hidden>
+    <div class="modal">
+      <h3>Rejection reason <span id="msgBill" class="rj-bill"></span></h3>
+      <div id="msgImage" class="msg-image"></div>
+      {% if user.role == "manager" %}
+        <form id="msgRejectForm" method="post">
+          <input type="hidden" name="decision" value="rejected" />
+          <label>Reason / suggestion
+            <textarea name="note" id="msgEditNote" rows="3" required></textarea>
+          </label>
+          <div class="modal-actions">
+            <button type="button" class="btn" id="msgClose">Close</button>
+            <button type="submit" class="btn primary modal-save">Update reason</button>
+          </div>
+        </form>
+      {% else %}
+        <p id="msgBody" class="msg-body"></p>
+        <div class="modal-actions">
+          <button type="button" class="btn" id="msgClose">Close</button>
+          <button type="button" class="btn primary edit-btn modal-save" id="msgUpdate" style="display:none;">Update bill</button>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+  <script>
+    (function () {
+      const overlay = document.getElementById('msgModal');
+      const billEl = document.getElementById('msgBill');
+      const imgBox = document.getElementById('msgImage');
+      const body = document.getElementById('msgBody');         // employee only
+      const upd = document.getElementById('msgUpdate');         // employee only
+      const form = document.getElementById('msgRejectForm');    // manager only
+      const note = document.getElementById('msgEditNote');      // manager only
+      function close() { overlay.hidden = true; }
+      function showImage(file) {
+        if (!imgBox) return;
+        if (!file) { imgBox.innerHTML = ''; return; }
+        const url = '/uploads/' + file;
+        if (/\.(png|jpe?g|webp|bmp|tiff?)$/i.test(file)) {
+          imgBox.innerHTML = '<a href="' + url + '" target="_blank"><img src="' + url + '" alt="bill"></a>';
+        } else {
+          imgBox.innerHTML = '<a href="' + url + '" target="_blank">📄 Open bill file</a>';
+        }
+      }
+      document.addEventListener('click', function (e) {
+        const btn = e.target.closest('.msg-btn');
+        if (btn) {
+          billEl.textContent = btn.dataset.bill || '';
+          showImage(btn.dataset.file || '');
+          if (form) {                       // manager: edit the reason
+            form.action = btn.dataset.decide || '';
+            if (note) note.value = btn.dataset.msg || '';
+          } else {                          // employee: read reason + Update bill
+            if (body) body.textContent = btn.dataset.msg || '(no reason given)';
+            if (upd) {
+              if (btn.dataset.action) {
+                upd.style.display = '';
+                upd.dataset.action = btn.dataset.action;
+                upd.dataset.vendor = btn.dataset.vendor || '';
+                upd.dataset.food = btn.dataset.food || '';
+                upd.dataset.date = btn.dataset.date || '';
+              } else { upd.style.display = 'none'; }
+            }
+          }
+          overlay.hidden = false;
+          return;
+        }
+        if (e.target.id === 'msgUpdate') { close(); return; }   // edit-btn handler opens edit popup
+        if (e.target === overlay || e.target.id === 'msgClose') close();
+      });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+    })();
+  </script>
+  {% endif %}
+
+  {% if user %}
+  <!-- Bill viewer: any link to a bill file opens here in a popup, with zoom. -->
+  <div class="bv-overlay" id="billViewer" hidden>
+    <div class="bv-box" role="dialog" aria-modal="true" aria-label="Bill viewer">
+      <div class="bv-bar">
+        <b class="bv-title" id="bvTitle">Bill</b>
+        <div class="bv-tools">
+          <button type="button" class="bv-btn" id="bvOut" title="Zoom out (−)">−</button>
+          <span class="bv-pct" id="bvPct">100%</span>
+          <button type="button" class="bv-btn" id="bvIn" title="Zoom in (+)">+</button>
+          <button type="button" class="bv-btn bv-text" id="bvReset" title="Back to fit (0)">Fit</button>
+          <a class="bv-btn bv-text" id="bvNewTab" target="_blank" rel="noopener" title="Open in a new tab">New tab</a>
+          <button type="button" class="bv-btn" id="bvClose" title="Close (Esc)">✕</button>
+        </div>
+      </div>
+      <div class="bv-stage" id="bvStage"></div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var overlay = document.getElementById('billViewer');
+      if (!overlay) return;
+      var stage = document.getElementById('bvStage'), titleEl = document.getElementById('bvTitle'),
+          pct = document.getElementById('bvPct'), newTab = document.getElementById('bvNewTab');
+      var STEP = 1.25, MIN = 0.25, MAX = 6;
+      var kind = 'image', url = '', scale = 1, img = null, fitW = 0;
+
+      // which links are bill files: a saved bill, or the file on the check-before-save page
+      function isBillLink(href) {
+        return /^\/uploads\/[^\/?#]+$/.test(href) || /^\/upload\/review\/[0-9a-f]{32}\/file$/.test(href);
+      }
+
+      function apply() {
+        pct.textContent = Math.round(scale * 100) + '%';
+        if (kind === 'image') {
+          if (img && fitW) img.style.width = Math.round(fitW * scale) + 'px';
+        } else {
+          // PDFs are drawn by the browser's own PDF viewer: reload it at the new zoom
+          stage.innerHTML = '';
+          var frame = document.createElement('iframe');
+          frame.title = 'Bill PDF';
+          frame.src = url + '#zoom=' + Math.round(scale * 100);
+          stage.appendChild(frame);
+        }
+      }
+      function zoom(factor) {
+        var next = Math.min(MAX, Math.max(MIN, scale * factor));
+        if (next === scale) return;
+        // keep the middle of the view in the middle while zooming an image
+        var cx = (stage.scrollLeft + stage.clientWidth / 2) / (stage.scrollWidth || 1),
+            cy = (stage.scrollTop + stage.clientHeight / 2) / (stage.scrollHeight || 1);
+        scale = next; apply();
+        if (kind === 'image') {
+          stage.scrollLeft = cx * stage.scrollWidth - stage.clientWidth / 2;
+          stage.scrollTop = cy * stage.scrollHeight - stage.clientHeight / 2;
+        }
+      }
+      function fit() {                       // size at which the whole bill is visible
+        if (!img || !img.naturalWidth) return;
+        var pad = 24;
+        var f = Math.min((stage.clientWidth - pad) / img.naturalWidth,
+                         (stage.clientHeight - pad) / img.naturalHeight, 1);
+        fitW = img.naturalWidth * f;
+      }
+      function reset() { scale = 1; if (kind === 'image') fit(); apply(); stage.scrollTop = 0; stage.scrollLeft = 0; }
+
+      function open(href, k, title) {
+        url = href; kind = k; scale = 1; img = null; fitW = 0;
+        titleEl.textContent = title || 'Bill';
+        newTab.href = href;
+        stage.innerHTML = '';
+        stage.classList.toggle('bv-pdf', kind === 'pdf');
+        overlay.hidden = false;
+        document.body.classList.add('bv-open');
+        if (kind === 'image') {
+          img = document.createElement('img');
+          img.alt = 'Bill';
+          img.draggable = false;
+          img.addEventListener('load', reset);
+          img.addEventListener('error', function () {
+            stage.innerHTML = '<p class="bv-msg">This bill file could not be shown.</p>';
+          });
+          img.src = href;
+          stage.appendChild(img);
+          pct.textContent = '100%';
+        } else {
+          apply();
+        }
+      }
+      function close() {
+        overlay.hidden = true;
+        stage.innerHTML = '';                // stops the PDF viewer / frees the image
+        document.body.classList.remove('bv-open');
+      }
+
+      // open: clicking any bill link (a plain left click; Ctrl/Shift-click still opens a tab)
+      document.addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        var a = e.target.closest('a[href]');
+        if (!a || a.id === 'bvNewTab') return;
+        var href = a.getAttribute('href');
+        if (!isBillLink(href)) return;
+        e.preventDefault();
+        var k = a.dataset.kind || (/\.pdf$/i.test(href) ? 'pdf' : 'image');
+        var text = (a.dataset.title || a.textContent || '').trim();
+        open(href, k, /^BILL-/i.test(text) || a.dataset.title ? text : 'Bill');
+      });
+
+      document.getElementById('bvIn').addEventListener('click', function () { zoom(STEP); });
+      document.getElementById('bvOut').addEventListener('click', function () { zoom(1 / STEP); });
+      document.getElementById('bvReset').addEventListener('click', reset);
+      document.getElementById('bvClose').addEventListener('click', close);
+      overlay.addEventListener('click', function (e) { if (e.target === overlay) close(); });
+
+      // keyboard: + / − / 0, Esc closes
+      document.addEventListener('keydown', function (e) {
+        if (overlay.hidden) return;
+        if (e.key === 'Escape') { e.stopPropagation(); close(); }
+        else if (e.key === '+' || e.key === '=') zoom(STEP);
+        else if (e.key === '-' || e.key === '_') zoom(1 / STEP);
+        else if (e.key === '0') reset();
+      }, true);
+
+      // mouse: Ctrl + wheel zooms, double-click toggles 100% <-> 200%, drag moves a zoomed image
+      stage.addEventListener('wheel', function (e) {
+        if (kind !== 'image' || !e.ctrlKey) return;
+        e.preventDefault();
+        zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+      }, { passive: false });
+      stage.addEventListener('dblclick', function () {
+        if (kind !== 'image') return;
+        if (scale > 1.01) reset(); else zoom(2);
+      });
+      var drag = null;
+      stage.addEventListener('mousedown', function (e) {
+        if (kind !== 'image' || e.button !== 0) return;
+        drag = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop };
+        stage.classList.add('bv-drag');
+      });
+      window.addEventListener('mousemove', function (e) {
+        if (!drag) return;
+        stage.scrollLeft = drag.l - (e.clientX - drag.x);
+        stage.scrollTop = drag.t - (e.clientY - drag.y);
+      });
+      window.addEventListener('mouseup', function () { drag = null; stage.classList.remove('bv-drag'); });
+      window.addEventListener('resize', function () {
+        if (!overlay.hidden && kind === 'image') { fit(); apply(); }
+      });
+    })();
+  </script>
+  {% endif %}
+
+  <script>
+    // Friendlier dropdowns: every <select> gets a styled button and list (with
+    // the bill type's icon when it has one). The real <select> stays in the
+    // form, so the value is sent exactly as before.
+    (function () {
+      var CARET = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+      var CHECK = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>';
+      var openOne = null;
+
+      function enhance(select) {
+        if (select._nsel || select.multiple) return;
+        var wrap = document.createElement('div');
+        wrap.className = 'nsel';
+        select.parentNode.insertBefore(wrap, select);
+        wrap.appendChild(select);
+        select.classList.add('nsel-native');
+        select.tabIndex = -1;
+
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'nsel-btn';
+        btn.setAttribute('aria-haspopup', 'listbox');
+        btn.setAttribute('aria-expanded', 'false');
+        if (select.title) btn.title = select.title;
+        var ico = document.createElement('span'); ico.className = 'nsel-ico';
+        var label = document.createElement('span'); label.className = 'nsel-label';
+        var caret = document.createElement('span'); caret.className = 'nsel-caret'; caret.innerHTML = CARET;
+        btn.appendChild(ico); btn.appendChild(label); btn.appendChild(caret);
+        wrap.appendChild(btn);
+
+        var list = document.createElement('ul');
+        list.className = 'nsel-list';
+        list.setAttribute('role', 'listbox');
+        list.hidden = true;
+        document.body.appendChild(list);
+        var active = -1;
+
+        function hasIcons() {
+          return [].some.call(select.options, function (o) { return o.dataset.icon; });
+        }
+        function sync() {                    // show what the <select> holds now
+          var o = select.options[select.selectedIndex];
+          label.textContent = o ? o.textContent.trim() : '';
+          ico.textContent = o && o.dataset.icon ? o.dataset.icon : '';
+          ico.hidden = !(o && o.dataset.icon);
+          label.classList.toggle('placeholder', !!o && o.value === '');
+        }
+        function build() {
+          list.innerHTML = '';
+          var icons = hasIcons();
+          [].forEach.call(select.options, function (o, i) {
+            var li = document.createElement('li');
+            li.className = 'nsel-opt' + (i === select.selectedIndex ? ' sel' : '');
+            li.setAttribute('role', 'option');
+            li.setAttribute('aria-selected', i === select.selectedIndex ? 'true' : 'false');
+            li.dataset.index = i;
+            if (icons) {
+              var s = document.createElement('span');
+              s.className = 'nsel-ico' + (o.dataset.icon ? '' : ' empty');
+              s.textContent = o.dataset.icon || '';
+              li.appendChild(s);
+            }
+            var t = document.createElement('span'); t.className = 'nsel-label'; t.textContent = o.textContent.trim();
+            li.appendChild(t);
+            var c = document.createElement('span'); c.className = 'nsel-check'; c.innerHTML = CHECK;
+            li.appendChild(c);
+            list.appendChild(li);
+          });
+        }
+        function setActive(i) {
+          var items = list.children;
+          if (!items.length) return;
+          active = Math.max(0, Math.min(items.length - 1, i));
+          [].forEach.call(items, function (li, k) { li.classList.toggle('active', k === active); });
+          items[active].scrollIntoView({ block: 'nearest' });
+        }
+        function place() {                   // under the button, or above it near the page bottom
+          var r = btn.getBoundingClientRect(), gap = 6;
+          list.style.minWidth = r.width + 'px';
+          list.style.left = Math.max(8, Math.min(r.left, window.innerWidth - list.offsetWidth - 8)) + 'px';
+          var below = window.innerHeight - r.bottom - gap - 8, above = r.top - gap - 8;
+          var up = below < Math.min(list.scrollHeight, 180) && above > below;
+          list.style.maxHeight = Math.max(120, Math.min(320, up ? above : below)) + 'px';
+          list.style.top = (up ? r.top - gap - list.offsetHeight : r.bottom + gap) + 'px';
+        }
+        function open() {
+          if (openOne) openOne();
+          build();
+          list.hidden = false;
+          wrap.classList.add('open');
+          btn.setAttribute('aria-expanded', 'true');
+          place(); place();                  // twice: the height is known after the first pass
+          setActive(select.selectedIndex);
+          openOne = close;
+        }
+        function close() {
+          if (list.hidden) return;
+          list.hidden = true;
+          wrap.classList.remove('open');
+          btn.setAttribute('aria-expanded', 'false');
+          if (openOne === close) openOne = null;
+        }
+        function choose(i) {
+          close();
+          btn.focus();
+          if (i === select.selectedIndex) return;
+          select.selectedIndex = i;
+          sync();
+          select.dispatchEvent(new Event('input', { bubbles: true }));
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+
+        btn.addEventListener('click', function (e) { e.stopPropagation(); if (list.hidden) open(); else close(); });
+        list.addEventListener('click', function (e) {
+          e.stopPropagation();
+          var li = e.target.closest('.nsel-opt');
+          if (li) choose(+li.dataset.index);
+        });
+        list.addEventListener('mousemove', function (e) {
+          var li = e.target.closest('.nsel-opt');
+          if (li && +li.dataset.index !== active) setActive(+li.dataset.index);
+        });
+        btn.addEventListener('keydown', function (e) {
+          var k = e.key;
+          if (list.hidden) {
+            if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ') { e.preventDefault(); open(); }
+            return;
+          }
+          if (k === 'ArrowDown') { e.preventDefault(); setActive(active + 1); }
+          else if (k === 'ArrowUp') { e.preventDefault(); setActive(active - 1); }
+          else if (k === 'Home') { e.preventDefault(); setActive(0); }
+          else if (k === 'End') { e.preventDefault(); setActive(list.children.length - 1); }
+          else if (k === 'Enter' || k === ' ') { e.preventDefault(); choose(active); }
+          else if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+          else if (k === 'Tab') { close(); }
+          else if (k.length === 1) {         // a letter jumps to the first match
+            var ch = k.toLowerCase();
+            for (var i = 1; i <= select.options.length; i++) {
+              var j = (active + i) % select.options.length;
+              if (select.options[j].textContent.trim().toLowerCase().indexOf(ch) === 0) { setActive(j); break; }
+            }
+          }
+        });
+        // clicking the field's label lands on the hidden <select>: pass it on
+        select.addEventListener('focus', function () { btn.focus(); });
+        select.addEventListener('change', sync);
+        if (select.form) select.form.addEventListener('reset', function () { setTimeout(sync, 0); });
+
+        select._nsel = { sync: sync, close: close };
+        sync();
+      }
+
+      [].forEach.call(document.querySelectorAll('select'), enhance);
+      document.addEventListener('click', function () { if (openOne) openOne(); });
+      window.addEventListener('resize', function () { if (openOne) openOne(); });
+      window.addEventListener('scroll', function (e) {
+        // scrolling the page (not the list itself) closes it, so it never floats away
+        if (openOne && !(e.target.classList && e.target.classList.contains('nsel-list'))) openOne();
+      }, true);
+    })();
+  </script>
+
+  {% block scripts %}{% endblock %}
+</body>
+</html>

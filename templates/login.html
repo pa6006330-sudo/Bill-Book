@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Login · Billbook{% endblock %}
+{% block content %}
+<div class="auth-card">
+  <h1>📒 Billbook</h1>
+  <p class="muted">Sign in to manage your company expenses.</p>
+  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+  {% if message %}<div class="alert success">{{ message }}</div>{% endif %}
+  {% if inactive %}
+  {% if decline_reason and not message %}
+  <div class="alert error">
+    <b>Your reactivation request was declined.</b><br>
+    Manager's reason: {{ decline_reason }}
+  </div>
+  {% endif %}
+  <form method="post" action="/reactivation-request">
+    {% if request_pending and not message %}
+      <p class="muted">You already sent a reactivation request — it is waiting for the manager. You can update your message below.</p>
+    {% elif not message %}
+      <p class="muted">Ask your manager to activate your account again.</p>
+    {% endif %}
+    {% if not message %}
+    <label>Message to the manager (optional)
+      <textarea name="note" rows="3" maxlength="500"
+                placeholder="e.g. I am back from leave, please reactivate my account.">{{ request_note }}</textarea>
+    </label>
+    <button type="submit" class="btn primary">{{ "Update request" if request_pending else "Send reactivation request" }}</button>
+    {% endif %}
+  </form>
+  <div class="auth-divider"><span>or log in with another account</span></div>
+  {% endif %}
+  <form method="post" action="/login">
+    <label>Email
+      <input type="email" name="email" required autofocus />
+    </label>
+    <label>Password
+      <input type="password" name="password" data-pw required />
+    </label>
+    <button type="submit" class="btn primary">Login</button>
+  </form>
+  <p class="muted">No account? <a href="/signup">Create one</a></p>
+  <p class="muted"><a href="/forgot-password">Forgot password?</a></p>
+</div>
+{% endblock %}

@@ -1,0 +1,26 @@
+# ---- Web backend (FastAPI) ----
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+jinja2==3.1.5
+python-multipart==0.0.20
+itsdangerous==2.2.0            # required by Starlette SessionMiddleware
+
+# ---- Database (PostgreSQL via pgAdmin) ----
+sqlalchemy==2.0.36
+psycopg[binary]>=3.2          # PostgreSQL driver (psycopg 3)
+
+# ---- Auth / security ----
+passlib==1.7.4                # uses pbkdf2_sha256 (pure-Python, no bcrypt needed)
+
+# ---- Config ----
+python-dotenv>=1.0            # load DB password etc. from a local .env file
+
+# ---- Files / images ----
+pillow>=11.0
+pymupdf>=1.25                 # read text from PDFs & render pages (no poppler needed)
+
+# ---- Local AI / OCR model (runs on your machine, NO third-party API) ----
+# RapidOCR scans photos & scanned PDFs using an on-device ONNX model.
+# Torch-free, installs on the latest Python, fully offline.
+rapidocr-onnxruntime>=1.3
+numpy>=1.26

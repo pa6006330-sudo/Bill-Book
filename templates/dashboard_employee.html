@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% macro pencil() %}<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>{% endmacro %}
+
+{% macro edit_btn(b) %}
+  {% if b.status == "approved" %}
+    <span class="icon-btn disabled" title="This bill is approved — its data can no longer be edited">{{ pencil() }}</span>
+  {% else %}
+    <button type="button" class="icon-btn edit-btn" title="Edit Vendor / Shared by / Date"
+            data-action="/bills/{{ b.id }}/edit"
+            data-vendor="{{ b.vendor or '' }}"
+            data-food="{{ b.food_share_count or 1 }}"
+            data-date="{{ b.bill_date or '' }}">{{ pencil() }}</button>
+  {% endif %}
+{% endmacro %}
+
+{% block title %}My dashboard · Billbook{% endblock %}
+{% block content %}
+<h2>My expenses</h2>
+{% include "_notices.html" %}
+
+<div class="cards kpi-cards">
+  <div class="card"><div class="card-label">My bills</div><div class="card-value" title="{{ kpis.total_bills }}">{{ kpis.total_bills|short }}</div></div>
+  <div class="card good"><div class="card-label">Approved</div><div class="card-value" title="{{ kpis.approved }}">{{ kpis.approved|short }}</div></div>
+  <div class="card warn"><div class="card-label">Unapproved (pending)</div><div class="card-value" title="{{ kpis.pending }}">{{ kpis.pending|short }}</div></div>
+  <div class="card bad"><div class="card-label">Rejected</div><div class="card-value" title="{{ kpis.rejected }}">{{ kpis.rejected|short }}</div></div>
+  <div class="card spend"><div class="card-label">Approved spend</div><div class="card-value" title="₹{{ kpis.approved_amount }}">₹{{ kpis.approved_amount|short }}</div></div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h3>My spend over time</h3>
+    <div class="seg" id="periodSeg">
+      <button data-period="weekly">Weekly</button>
+      <button data-period="monthly" class="active">Monthly</button>
+      <button data-period="yearly">Yearly</button>
+    </div>
+  </div>
+  <canvas id="periodChart" height="380"></canvas>
+</div>
+
+<div class="panel">
+  <h3>By category</h3>
+  <canvas id="catChart" height="340"></canvas>
+</div>
+
+<div class="panel" id="bills">
+  <h3>My bills</h3>
+  {% include "_filters.html" %}
+  <table class="grid">
+    <thead><tr>
+      <th>Bill</th><th>Order ID</th><th>Bill type</th><th>Price</th>
+      <th>Date</th><th>Vendor</th><th>Shared by</th><th>Status</th><th>Edit</th>
+    </tr></thead>
+    <tbody>
+    {% for b in bills %}
+      <tr>
+        <td><a href="/uploads/{{ b.file_path }}" target="_blank">{{ b.bill_code }}</a></td>
+        <td class="hi">{{ b.order_id or "—" }}</td>
+        <td>{{ b.category }}</td>
+        <td class="hi">
+          {{ currency_symbol(b.currency) }}{{ "%.2f"|format(b.amount or 0) }}
+          {% if (b.currency or 'INR') != 'INR' %}
+            <div class="muted">≈ {{ BASE_SYMBOL }}{{ "%.2f"|format(to_inr(b.amount or 0, b.currency)) }}</div>
+          {% endif %}
+          {% if b.approved_amount is not none and b.approved_amount != b.amount %}
+            <div class="appr-val">approved {{ currency_symbol(b.currency) }}{{ "%.2f"|format(b.approved_amount) }}</div>
+          {% endif %}
+        </td>
+        <td>{{ b.bill_date or "—" }}</td>
+        <td>{{ b.vendor or "—" }}</td>
+        <td>{{ b.food_share_count or 1 }}</td>
+        <td>
+          {% if b.status == "rejected" and b.decision_note %}
+            <span class="status rejected msg-btn" data-msg="{{ b.decision_note }}"
+                  data-bill="{{ b.bill_code }}" data-file="{{ b.file_path }}"
+                  data-action="/bills/{{ b.id }}/edit"
+                  data-vendor="{{ b.vendor or '' }}"
+                  data-food="{{ b.food_share_count or 1 }}"
+                  data-date="{{ b.bill_date or '' }}"
+                  title="Click to see why it was rejected">rejected</span>
+          {% else %}
+            <span class="status {{ b.status }}">{{ b.status }}</span>
+          {% endif %}
+        </td>
+        <td>{{ edit_btn(b) }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="9" class="muted">{% if filtered %}No bills match these filters.{% else %}No bills yet. <a href="/upload">Upload one</a>.{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% include "_pager.html" %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/charts.js?v={{ STATIC_V }}"></script>
+<script>BillDashboard.init({ employee: true });</script>
+{% endblock %}

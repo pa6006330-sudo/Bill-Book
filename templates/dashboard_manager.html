@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+
+{% macro edit_btn(b) %}
+  <button type="button" class="btn edit-btn"
+          data-action="/bills/{{ b.id }}/edit"
+          data-vendor="{{ b.vendor or '' }}"
+          data-food="{{ b.food_share_count or 1 }}"
+          data-date="{{ b.bill_date or '' }}"
+          data-order="{{ b.order_id or '' }}"
+          data-amount="{{ b.amount or 0 }}"
+          data-approved="{{ b.approved_amount if b.approved_amount is not none else '' }}"
+          data-category="{{ b.category or 'other' }}"
+          data-desc="{{ b.description or '' }}">Edit</button>
+{% endmacro %}
+
+{% block title %}Manager dashboard · Billbook{% endblock %}
+{% block content %}
+<h2>Company expenses — manager view</h2>
+{% include "_notices.html" %}
+{% if resets_waiting %}
+<div class="alert success">
+  {{ resets_waiting }} employee{{ "s" if resets_waiting != 1 else "" }} forgot
+  {{ "their" if resets_waiting != 1 else "a" }} password and asked for a reset — <a href="/employees">review on the Employees page</a>.
+</div>
+{% endif %}
+{% if requests_waiting %}
+<div class="alert success">
+  {{ requests_waiting }} deactivated employee{{ "s" if requests_waiting != 1 else "" }}
+  asked to be reactivated — <a href="/employees">review on the Employees page</a>.
+</div>
+{% endif %}
+
+<div class="panel" id="employees">
+  <div class="panel-head">
+    <h3>Employees</h3>
+    <a class="btn tiny" href="/employees">Manage employees</a>
+  </div>
+  {% set active = employees|selectattr("is_active")|list %}
+  <p class="emp-count"><b>{{ active|length }}</b> employee{{ "" if active|length == 1 else "s" }} work{{ "s" if active|length == 1 else "" }} with us{% if employees|length != active|length %}
+    <span class="muted">· {{ employees|length - active|length }} inactive</span>{% endif %}</p>
+  {% if active %}
+  <ul class="emp-names">
+    {% for e in active|sort(attribute="name") %}
+    <li>{{ e.name }} <span class="muted">{{ e.user_code }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">No active employees yet.</p>
+  {% endif %}
+</div>
+
+<div class="cards kpi-cards">
+  <div class="card"><div class="card-label">All bills</div><div class="card-value" title="{{ kpis.total_bills }}">{{ kpis.total_bills|short }}</div></div>
+  <div class="card good"><div class="card-label">Approved</div><div class="card-value" title="{{ kpis.approved }}">{{ kpis.approved|short }}</div></div>
+  <div class="card warn"><div class="card-label">To review</div><div class="card-value" title="{{ kpis.pending }}">{{ kpis.pending|short }}</div></div>
+  <div class="card bad"><div class="card-label">Rejected</div><div class="card-value" title="{{ kpis.rejected }}">{{ kpis.rejected|short }}</div></div>
+  <div class="card spend"><div class="card-label">Approved spend</div><div class="card-value" title="₹{{ kpis.approved_amount }}">₹{{ kpis.approved_amount|short }}</div></div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <h3>Company spend over time</h3>
+    <div class="seg" id="periodSeg">
+      <button data-period="weekly">Weekly</button>
+      <button data-period="monthly" class="active">Monthly</button>
+      <button data-period="yearly">Yearly</button>
+    </div>
+  </div>
+  <canvas id="periodChart" height="380"></canvas>
+</div>
+
+<div class="two-col">
+  <div class="panel">
+    <h3>Spend by employee</h3>
+    <canvas id="empChart" height="340"></canvas>
+  </div>
+  <div class="panel">
+    <h3>By category</h3>
+    <canvas id="catChart" height="340"></canvas>
+  </div>
+</div>
+
+<div class="panel" id="bills">
+  <h3>Bills to check &amp; approve</h3>
+  {% include "_filters.html" %}
+  <div class="table-wrap">
+  <table class="grid bills-table">
+    <thead><tr>
+      <th>Bill</th><th>Employee</th><th>Order ID</th><th>Bill type</th><th>Price</th><th>Vendor</th>
+      <th>Shared by</th><th>Why (reason)</th><th>Status</th><th>Action</th>
+    </tr></thead>
+    <tbody>
+    {% for b in bills %}
+      <tr>
+        <td data-label="Bill"><a href="/uploads/{{ b.file_path }}" target="_blank">{{ b.bill_code }}</a></td>
+        <td data-label="Employee">{{ b.uploader.name }}<br><span class="muted">{{ b.uploader.user_code }}</span></td>
+        <td class="hi" data-label="Order ID">{{ b.order_id or "—" }}</td>
+        <td data-label="Bill type">{{ b.category }}</td>
+        <td class="hi" data-label="Price">
+          {{ currency_symbol(b.currency) }}{{ "%.2f"|format(b.amount or 0) }}
+          {% if (b.currency or 'INR') != 'INR' %}
+            <div class="muted">≈ {{ BASE_SYMBOL }}{{ "%.2f"|format(to_inr(b.amount or 0, b.currency)) }}</div>
+          {% endif %}
+          {% if b.approved_amount is not none and b.approved_amount != b.amount %}
+            <div class="appr-val">approved {{ currency_symbol(b.currency) }}{{ "%.2f"|format(b.approved_amount) }}</div>
+          {% endif %}
+          {% if b.scanned_amount is not none and b.scanned_amount != b.amount %}
+            <div class="scan-val" title="The price the scan read from the bill is different from the price entered — check it against the bill">scan read {{ "%.2f"|format(b.scanned_amount) }}</div>
+          {% endif %}
+        </td>
+        <td data-label="Vendor">{{ b.vendor or "—" }}</td>
+        <td data-label="Shared by">{{ b.food_share_count or 1 }}</td>
+        <td data-label="Why (reason)"><div class="reason" title="{{ b.food_reason or '' }}">{{ b.food_reason or "—" }}</div></td>
+        <td data-label="Status">
+          {% if b.status == "rejected" and b.decision_note %}
+            <span class="status rejected msg-btn" data-msg="{{ b.decision_note }}"
+                  data-bill="{{ b.bill_code }}" data-file="{{ b.file_path }}"
+                  data-decide="/bills/{{ b.id }}/decide"
+                  title="Click to view / update the reason">rejected</span>
+          {% else %}
+            <span class="status {{ b.status }}">{{ b.status }}</span>
+          {% endif %}
+          {% if limit_warnings.get(b.id) %}
+            <div class="limit-warn">⚠ Over limit<br>{{ limit_warnings[b.id] }}</div>
+          {% endif %}
+        </td>
+        <td data-label="Action" class="act-cell">
+          <div class="actions-col">
+            {{ edit_btn(b) }}
+            {% if b.status == "pending" and b.uploader_id == user.id and not sole_manager %}
+              <span class="muted">Your own bill — another manager must decide</span>
+            {% elif b.status == "pending" %}
+            <form method="post" action="/bills/{{ b.id }}/decide" class="decide-form">
+              <button name="decision" value="approved" class="btn good">Approve</button>
+            </form>
+            <button type="button" class="btn bad reject-btn"
+                    data-action="/bills/{{ b.id }}/decide" data-bill="{{ b.bill_code }}">Reject</button>
+            {% else %}
+              <span class="muted">{{ b.status }} by {{ b.decider.name if b.decider else "—" }}{% if b.decided_by == b.uploader_id %} (own bill){% endif %}</span>
+              {% if b.status == "rejected" and b.uploader_id == user.id %}
+              {# my own bill was rejected by another manager: fix it with Edit, or re-apply as it is #}
+              <form method="post" action="/bills/{{ b.id }}/reapply" class="decide-form">
+                <button type="submit" class="btn good"
+                        title="Send this bill back for approval. Another manager will review it.">Re-apply</button>
+              </form>
+              {% endif %}
+            {% endif %}
+            <button type="button" class="btn neutral remove-btn"
+                    data-action="/bills/{{ b.id }}/delete" data-bill="{{ b.bill_code }}">Remove</button>
+          </div>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="10" class="muted empty-cell">{{ "No bills match these filters." if filtered else "No bills submitted yet." }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% include "_pager.html" %}
+  <p class="muted">The highlighted columns (Order ID and Price) are the top-priority
+    details the AI extracts from each bill. Shared by (how many people the bill was for) and Why help you decide approval.</p>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/charts.js?v={{ STATIC_V }}"></script>
+<script>BillDashboard.init({ employee: false });</script>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Export CSV · Billbook{% endblock %}
+{% block content %}
+<h2>Export bills to CSV</h2>
+<p class="muted">Choose which bills to export, check the preview below — it is exactly
+  what the file will contain — then press <b>Download CSV</b>. The file opens in Excel.</p>
+
+<div class="panel">
+  {% set filter_action = "/bills/export" %}
+  {% include "_filters.html" %}
+
+  <div class="export-bar">
+    <div>
+      <b>{{ rows|length }}</b> bill{{ "" if rows|length == 1 else "s" }}
+      · counted total <b>{{ BASE_SYMBOL }}{{ "{:,.2f}".format(total_inr) }}</b>
+      <span class="muted">(rejected bills not counted)</span>
+      {% if not filtered %}<div class="muted">No filters — all bills are included.</div>{% endif %}
+    </div>
+    <div class="export-actions">
+      {% if rows %}
+      <a class="btn good" href="/bills/export.csv{% if query %}?{{ query }}{% endif %}">Download CSV</a>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="export-scroll">
+    <table class="grid export-grid">
+      <thead><tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+      {% else %}
+        <tr><td colspan="{{ columns|length }}" class="muted">No bills match — there is nothing to export.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

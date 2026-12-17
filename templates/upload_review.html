@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block title %}Check bill details · Billbook{% endblock %}
+{% block content %}
+<h2>Check the details before saving</h2>
+<p class="muted">This is what the scan read from <b>{{ file_name }}</b>. Compare it with the
+  bill and correct anything that is wrong — the bill is only saved when you press <b>Save bill</b>.</p>
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+
+<div class="two-col review">
+  <div class="panel review-preview">
+    {% if is_image %}
+      <a href="/upload/review/{{ token }}/file" target="_blank" data-kind="image"
+         data-title="{{ file_name }}" title="Click to enlarge and zoom">
+        <img src="/upload/review/{{ token }}/file" alt="Uploaded bill" />
+      </a>
+    {% else %}
+      <iframe src="/upload/review/{{ token }}/file" title="Uploaded bill"></iframe>
+      <p><a href="/upload/review/{{ token }}/file" target="_blank" data-kind="pdf" data-title="{{ file_name }}">📄 Open the PDF larger</a></p>
+    {% endif %}
+  </div>
+
+  <div class="panel">
+    <form method="post" action="/upload/review/{{ token }}" id="reviewForm" novalidate>
+      <label>Order / Booking ID
+        <input type="text" name="order_id" value="{{ v.order_id }}" maxlength="120"
+               placeholder="Order no, invoice no, PNR…" class="{{ 'has-err' if field_errors.order_id }}" />
+        <span class="field-err" data-for="order_id" {{ "hidden" if not field_errors.order_id }}>{{ field_errors.order_id or "" }}</span>
+      </label>
+      <div class="review-row">
+        <label>Total price
+          <input type="text" name="amount" value="{{ v.amount }}" inputmode="decimal" maxlength="12"
+                 placeholder="0.00" autofocus class="{{ 'has-err' if field_errors.amount }}" />
+        <span class="field-err" data-for="amount" {{ "hidden" if not field_errors.amount }}>{{ field_errors.amount or "" }}</span>
+        </label>
+        <label>Currency
+          <select name="currency">
+            {% for c in currencies %}
+            <option value="{{ c }}" {{ "selected" if v.currency == c }}>{{ c }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      {% if not scan.amount %}
+      <p class="price-note">The scan could not read the total price on this bill — please type it in.</p>
+      {% elif scan.rupee_icon %}
+      <p class="price-note">This picture is not clear enough to check the ₹ icon in front of
+        each amount, and the scan can read that icon as an extra first digit (for example
+        ₹528 as 7528). Please compare the price with the bill.</p>
+      {% endif %}
+      <div class="review-row">
+        <label>Bill type
+          <select name="category">
+            {% set ticons = bill_type_icons() %}
+            {% for c in bill_types() %}
+            <option value="{{ c }}" data-icon="{{ ticons.get(c, '') }}" {{ "selected" if v.category == c }}>{{ c|capitalize }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Bill date
+          <input type="text" name="bill_date" value="{{ v.bill_date }}" placeholder="18-Jun-2026" class="{{ 'has-err' if field_errors.bill_date }}" />
+        <span class="field-err" data-for="bill_date" {{ "hidden" if not field_errors.bill_date }}>{{ field_errors.bill_date or "" }}</span>
+        </label>
+      </div>
+      {% if not scan.bill_date %}
+      <p class="muted">No date was found on the bill, so today's date is filled in — change it if needed.</p>
+      {% endif %}
+      <label>Vendor
+        <input type="text" name="vendor" value="{{ v.vendor }}" maxlength="255" placeholder="Shop / restaurant / airline" class="{{ 'has-err' if field_errors.vendor }}" />
+        <span class="field-err" data-for="vendor" {{ "hidden" if not field_errors.vendor }}>{{ field_errors.vendor or "" }}</span>
+      </label>
+      <label>Shared by (number of people)
+        <input type="text" name="food_share_count" value="{{ v.food_share_count }}" inputmode="numeric" maxlength="4" placeholder="e.g. 4" class="{{ 'has-err' if field_errors.food_share_count }}" />
+        <span class="field-err" data-for="food_share_count" {{ "hidden" if not field_errors.food_share_count }}>{{ field_errors.food_share_count or "" }}</span>
+        <span class="muted field-hint">How many people this bill was for — a shared meal, flight, hotel room and so on.
+          Keep 1 if the bill was only for you.</span>
+      </label>
+      {% if description %}
+      <div class="edit-desc">
+        <span class="muted">Your description</span>
+        <div class="edit-desc-text">{{ description }}</div>
+      </div>
+      {% endif %}
+      <div class="review-actions">
+        <button type="submit" name="action" value="cancel" class="btn" formnovalidate>Cancel upload</button>
+        <button type="submit" name="action" value="save" class="btn primary">Save bill</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+  // Every box must be filled in before the bill is saved; each problem is shown
+  // right under its own box (the server checks the same things again).
+  (function () {
+    var form = document.getElementById("reviewForm");
+    if (!form) return;
+    var el = form.elements;
+    var boxes = [el["order_id"], el["amount"], el["bill_date"], el["vendor"], el["food_share_count"]];
+
+    // numbers only: digits (and one decimal point for the price). A letter or
+    // other character is removed and the reason is shown under the box.
+    function onlyNumbers(input, cleaned) {
+      input.typedBad = cleaned !== input.value;
+      if (!input.typedBad) return;
+      input.value = cleaned;
+      show(input, "Only numbers can be entered here.");
+    }
+    el["amount"].addEventListener("input", function () {
+      var v = this.value.replace(/[^0-9.]/g, ""), dot = v.indexOf(".");
+      if (dot !== -1) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, "");
+      onlyNumbers(this, v);
+    });
+    el["food_share_count"].addEventListener("input", function () {
+      onlyNumbers(this, this.value.replace(/[^0-9]/g, ""));
+    });
+
+    function show(input, msg) {
+      var box = form.querySelector('.field-err[data-for="' + input.name + '"]');
+      box.textContent = msg || "";
+      box.hidden = !msg;
+      input.classList.toggle("has-err", !!msg);
+    }
+    function problem(input) {
+      var v = input.value.trim();
+      switch (input.name) {
+        case "order_id": return v ? "" : "Please enter the order / booking ID.";
+        case "amount":
+          if (!v) return "Please enter the total price.";
+          if (!/^([0-9]+\.?[0-9]*|\.[0-9]+)$/.test(v)) return "Total price must be a number only, like 650 or 650.50.";
+          return parseFloat(v) > 0 ? "" : "Total price must be more than 0.";
+        case "bill_date": return v ? "" : "Please enter the bill date.";
+        case "vendor": return v ? "" : "Please enter the vendor.";
+        case "food_share_count":
+          if (!v) return "";                 // left empty = 1 person (filled in below)
+          if (!/^[0-9]+$/.test(v)) return "The number of people must be a number only (up to 9999).";
+          return parseInt(v, 10) >= 1 ? "" : "A bill is for at least 1 person.";
+      }
+      return "";
+    }
+    function check() {
+      var ok = true;
+      boxes.forEach(function (inp) {
+        var msg = problem(inp);
+        show(inp, msg);
+        if (msg) ok = false;
+      });
+      return ok;
+    }
+    form.addEventListener("submit", function (e) {
+      if (e.submitter && e.submitter.value === "cancel") return;   // cancelling needs no details
+      if (!check()) {
+        e.preventDefault();
+        var first = form.querySelector("input.has-err");
+        if (first) first.focus();
+      }
+    });
+    // clear a message as soon as its box is corrected
+    boxes.forEach(function (inp) {
+      inp.addEventListener("input", function () {
+        if (inp.typedBad) return;                 // keep "only numbers" on screen
+        if (inp.classList.contains("has-err")) show(inp, problem(inp));
+      });
+    });
+    // never empty: leaving the box blank means the bill was for one person
+    var people = el["food_share_count"];
+    people.addEventListener("blur", function () {
+      if (!people.value.trim()) { people.value = "1"; show(people, ""); }
+    });
+  })();
+</script>
+{% endblock %}

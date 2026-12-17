@@ -1,0 +1,32 @@
+{# Search + filter bar. Used above the bills table on both dashboards and on
+   the Export page (which sets filter_action to "/bills/export"). #}
+{% set filter_action = filter_action|default("/dashboard") %}
+<form method="get" action="{{ filter_action }}" class="filters">
+  <input type="search" name="q" value="{{ filters.q }}" placeholder="Search bill, order ID, vendor…" class="f-search" />
+  <select name="status" title="Status">
+    <option value="">Any status</option>
+    {% for s in ["pending", "approved", "rejected"] %}
+    <option value="{{ s }}" {{ "selected" if filters.status == s }}>{{ s|capitalize }}</option>
+    {% endfor %}
+  </select>
+  <select name="category" title="Bill type">
+    <option value="">Any type</option>
+    {% set ticons = bill_type_icons() %}
+    {% for c in bill_types() %}
+    <option value="{{ c }}" data-icon="{{ ticons.get(c, '') }}" {{ "selected" if filters.category == c }}>{{ c|capitalize }}</option>
+    {% endfor %}
+  </select>
+  {% if user.role == "manager" %}
+  <select name="employee" title="Employee">
+    <option value="">Any employee</option>
+    {% for e in employees %}
+    <option value="{{ e.user_code }}" {{ "selected" if filters.employee == e.user_code }}>{{ e.name }} · {{ e.user_code }}</option>
+    {% endfor %}
+  </select>
+  {% endif %}
+  <label class="f-date">From <input type="date" name="date_from" value="{{ filters.date_from }}" /></label>
+  <label class="f-date">To <input type="date" name="date_to" value="{{ filters.date_to }}" /></label>
+  <button type="submit" class="btn neutral">Filter</button>
+  {% if filtered %}<a class="btn" href="{{ filter_action }}{{ '#bills' if filter_action == '/dashboard' }}">Clear</a>{% endif %}
+</form>
+{% if filtered and filter_action == "/dashboard" %}<p class="muted">{{ match_count }} of {{ total_count }} bills match.</p>{% endif %}

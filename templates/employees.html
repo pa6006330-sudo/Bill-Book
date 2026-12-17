@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Employees · Billbook{% endblock %}
+{% block content %}
+<h2>Manage employees</h2>
+{% if flash %}<div class="alert {{ flash.kind }}">{{ flash.text }}</div>{% endif %}
+<p class="muted"><b>{{ active_count }}</b> active · {{ employees|length - active_count }} inactive ·
+  {{ employees|length }} in total. Activate or deactivate accounts, answer reactivation
+  requests, and reset a password after an employee uses “Forgot password?”.</p>
+
+<div class="panel" id="employees">
+  <table class="grid emp-grid">
+    <thead><tr><th>User ID</th><th>Name</th><th>Email</th><th>Status</th><th class="emp-action-head">Action</th></tr></thead>
+    <tbody>
+    {% for e in employees %}
+      <tr>
+        <td>{{ e.user_code }}</td><td>{{ e.name }}</td><td>{{ e.email }}</td>
+        <td>
+          <div class="emp-status">
+            {% if e.is_active %}<span class="status approved">active</span>
+            {% else %}<span class="status rejected">inactive</span>{% endif %}
+            {% if e.reactivation_requested_at %}
+              <span class="status pending">reactivation requested</span>
+              <div class="emp-note">{{ e.reactivation_requested_at.strftime("%d-%b-%Y") }}{% if e.reactivation_note %} — “{{ e.reactivation_note }}”{% endif %}</div>
+            {% elif e.reactivation_decline_reason and not e.is_active %}
+              <div class="emp-note">Request declined — “{{ e.reactivation_decline_reason }}”</div>
+            {% endif %}
+            {% if e.password_reset_requested_at %}
+              <span class="status pending">password reset requested</span>
+              <div class="emp-note">{{ e.password_reset_requested_at.strftime("%d-%b-%Y") }}</div>
+            {% endif %}
+          </div>
+        </td>
+        <td>
+          <form method="post" action="/employees/{{ e.id }}/status" class="emp-actions">
+            {% if e.is_active %}
+              <button name="action" value="deactivate" class="btn bad">Deactivate</button>
+              {% if e.password_reset_requested_at %}
+              {# shown only while the employee's "Forgot password?" request is waiting #}
+              <button type="submit" class="btn good" formaction="/employees/{{ e.id }}/reset-password"
+                      name="action" value="reset"
+                      title="Creates a temporary password for this employee"
+                      data-name="{{ e.name }}"
+                      onclick="return confirm('Reset the password for ' + this.dataset.name + '? Make sure they really asked for it — their current password will stop working.');">Reset password</button>
+              <button type="submit" class="btn neutral" formaction="/employees/{{ e.id }}/reset-password"
+                      name="action" value="dismiss"
+                      title="Clear the request without changing the password">Dismiss request</button>
+              {% endif %}
+            {% else %}
+              <button name="action" value="activate" class="btn good">Activate</button>
+              {% if e.reactivation_requested_at %}
+              <button type="button" class="btn neutral decline-btn"
+                      data-action="/employees/{{ e.id }}/status"
+                      data-name="{{ e.name }} · {{ e.user_code }}">Decline request</button>
+              {% endif %}
+            {% endif %}
+          </form>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5" class="muted">No employees yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<!-- Decline-reactivation popup: manager must say why the request is not accepted -->
+<div class="modal-overlay" id="declineModal" hidden>
+  <div class="modal">
+    <h3>Decline request <span id="dcName" class="rj-bill"></span></h3>
+    <form id="declineForm" method="post">
+      <input type="hidden" name="action" value="decline" />
+      <label>Why is the request not accepted? (shown to the employee)
+        <textarea name="reason" id="dcReason" rows="3" maxlength="500"
+                  placeholder="e.g. Your contract ended on 30 Nov — please contact HR."></textarea>
+      </label>
+      <div class="modal-err" id="dcErr" hidden>Please give a reason before declining.</div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="declineCancel">Cancel</button>
+        <button type="submit" class="btn bad modal-save">Decline request</button>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+  (function () {
+    const overlay = document.getElementById('declineModal');
+    const form = document.getElementById('declineForm');
+    const reason = document.getElementById('dcReason');
+    const nameEl = document.getElementById('dcName');
+    const err = document.getElementById('dcErr');
+    function close() { overlay.hidden = true; }
+    document.addEventListener('click', function (e) {
+      const btn = e.target.closest('.decline-btn');
+      if (btn) {
+        form.action = btn.dataset.action;
+        nameEl.textContent = btn.dataset.name || '';
+        reason.value = '';
+        err.hidden = true;
+        overlay.hidden = false;
+        reason.focus();
+        return;
+      }
+      if (e.target === overlay || e.target.id === 'declineCancel') close();
+    });
+    form.addEventListener('submit', function (e) {
+      if (!reason.value.trim()) { e.preventDefault(); err.hidden = false; reason.focus(); }
+    });
+    reason.addEventListener('input', function () { if (reason.value.trim()) err.hidden = true; });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+  })();
+</script>
+{% endblock %}

@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% block title %}Bill types · Billbook{% endblock %}
+{% block content %}
+{# the grid of pictures to choose from; `chosen` is highlighted #}
+{% macro icon_grid(chosen) %}
+<div class="icon-grid" data-icon-grid hidden>
+  <span class="muted">Choose an icon</span>
+  <div class="icon-grid-items">
+    {% for i in icons %}<button type="button" class="icon-pick{{ ' on' if i == chosen }}" data-icon="{{ i }}" aria-label="Icon {{ i }}">{{ i }}</button>{% endfor %}
+  </div>
+</div>
+{% endmacro %}
+<div class="types-wrap">
+  <h2>Bill types</h2>
+  <p class="muted types-intro">These are the types an employee can choose when saving a bill.
+    Add your own, change a name or icon, or delete one you do not need.</p>
+  {% if flash %}<div class="alert {{ flash.kind }}">{{ flash.text }}</div>{% endif %}
+
+  <div class="cards">
+    <div class="card"><div class="card-label">Bill types</div><div class="card-value">{{ rows|length }}</div></div>
+    <div class="card good"><div class="card-label">In use</div><div class="card-value">{{ in_use }}</div></div>
+    <div class="card"><div class="card-label">Bills filed</div><div class="card-value">{{ bills_total }}</div></div>
+  </div>
+
+  <div class="panel type-add">
+    <h3>Add a bill type</h3>
+    <span class="muted">For example Taxi, Courier or Internet.</span>
+    <form method="post" action="/bill-types" data-type-form novalidate>
+      <input type="hidden" name="icon" value="{{ new_icon }}" />
+      <div class="type-add-row">
+        <button type="button" class="type-icon pickable" data-icon-toggle title="Choose an icon" aria-label="Choose an icon">{{ new_icon }}</button>
+        <div class="type-field">
+          <input type="text" name="name" value="{{ typed }}" maxlength="30" aria-label="New bill type name"
+                 placeholder="Type a name…" autocomplete="off" class="{{ 'has-err' if error }}" />
+          <span class="field-err" {{ "hidden" if not error }}>{{ error or "" }}</span>
+          <span class="muted type-hint">Letters, numbers and spaces · 2 to 30 characters</span>
+        </div>
+        <button type="submit" class="btn primary">+ Add bill type</button>
+      </div>
+      {{ icon_grid(new_icon) }}
+    </form>
+  </div>
+
+  <div class="types-list-head">
+    <h3>Your bill types</h3>
+    <span class="muted">A type with bills in it can be renamed, but not deleted.</span>
+  </div>
+
+  <div class="type-list">
+    {% for r in rows %}
+    {% set t = r.name %}
+    {% set editing = edit_name == t %}
+    {% set only_one = rows|length <= 1 %}
+    {% set shown_icon = edit_icon if editing and edit_icon else r.icon %}
+    <div class="type-card{{ ' editing' if editing }}">
+      <div class="type-top">
+        <button type="button" class="type-icon{{ ' pickable' if editing }}" data-card-icon data-icon-toggle
+                data-original="{{ r.icon }}" title="Choose an icon" aria-label="Choose an icon for {{ t|capitalize }}"
+                {{ "disabled" if not editing }}>{{ shown_icon }}</button>
+        <div class="type-info">
+          <span class="type-name" {{ "hidden" if editing }}>{{ t|capitalize }}</span>
+          <form method="post" action="/bill-types/rename" class="type-edit" data-type-form
+                novalidate {{ "hidden" if not editing }}>
+            <input type="hidden" name="name" value="{{ t }}" />
+            <input type="hidden" name="icon" value="{{ shown_icon }}" />
+            <input type="text" name="new_name" maxlength="30" autocomplete="off" aria-label="Bill type name"
+                   value="{{ edit_typed if editing else t|capitalize }}" data-original="{{ t|capitalize }}"
+                   class="{{ 'has-err' if editing and edit_error }}" />
+            <span class="field-err" {{ "hidden" if not (editing and edit_error) }}>{{ edit_error if editing and edit_error else "" }}</span>
+            {{ icon_grid(shown_icon) }}
+            <div class="type-edit-actions">
+              <button type="submit" class="btn primary">Save</button>
+              <button type="button" class="btn" data-edit-cancel>Cancel</button>
+            </div>
+          </form>
+          <span class="type-use {{ 'used' if r.count else 'unused' }}" {{ "hidden" if editing }}>
+            {% if r.count %}{{ r.count }} bill{{ '' if r.count == 1 else 's' }}{% else %}Not used yet{% endif %}
+          </span>
+        </div>
+        <div class="type-buttons" {{ "hidden" if editing }}>
+          <button type="button" class="type-ico" data-edit-open title="Edit name and icon" aria-label="Edit {{ t|capitalize }}">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+          </button>
+          <form method="post" action="/bill-types/remove">
+            <input type="hidden" name="name" value="{{ t }}" />
+            <button type="{{ 'button' if r.count or only_one else 'submit' }}" class="type-ico del"
+                    aria-label="Delete {{ t|capitalize }}"
+                    title="{{ 'The last bill type cannot be deleted' if only_one else ('Cannot be deleted while bills use it' if r.count else 'Delete') }}"
+                    {{ "disabled" if r.count or only_one }}
+                    {% if not (r.count or only_one) %}data-delete="{{ t|capitalize }}"{% endif %}>
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+            </button>
+          </form>
+        </div>
+      </div>
+
+      {% if only_one %}
+      <p class="type-why" {{ "hidden" if editing }}>The last bill type cannot be deleted.</p>
+      {% elif r.count %}
+      <p class="type-why" {{ "hidden" if editing }}>Cannot be deleted while {{ r.count }} bill{{ ' uses' if r.count == 1 else 's use' }} it.</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Delete confirmation popup -->
+<div class="modal-overlay" id="typeDelModal" hidden>
+  <div class="modal">
+    <h3>Delete bill type <span id="typeDelName" class="rj-bill"></span>?</h3>
+    <p class="msg-body">Employees will no longer be able to choose it. No bill is filed under it, so nothing else changes.</p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="typeDelCancel">Cancel</button>
+      <button type="button" class="btn bad modal-save" id="typeDelOk">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    // A name is never sent empty; the message shows right under its box.
+    function problem(v) {
+      if (!v) return "Please enter a name for the bill type.";
+      if (!/^[A-Za-z][A-Za-z0-9 &\/-]*$/.test(v)) return "Use letters, numbers and spaces only, starting with a letter.";
+      if (v.length < 2) return "The name must be 2 to 30 characters long.";
+      return "";
+    }
+    [].forEach.call(document.querySelectorAll("[data-type-form]"), function (form) {
+      var box = form.querySelector('input[type="text"]'), err = form.querySelector(".field-err");
+      function show(msg) { err.textContent = msg || ""; err.hidden = !msg; box.classList.toggle("has-err", !!msg); }
+      form.addEventListener("submit", function (e) {
+        var msg = problem(box.value.trim());
+        if (msg) { e.preventDefault(); show(msg); box.focus(); }
+      });
+      box.addEventListener("input", function () { if (!err.hidden) show(""); });
+      form.clearError = function () { show(""); };
+    });
+
+    // Icons: clicking one in the grid puts it in the form and on the tile
+    function choose(form, tile, icon) {
+      form.querySelector('input[name="icon"]').value = icon;
+      tile.textContent = icon;
+      [].forEach.call(form.querySelectorAll(".icon-pick"), function (b) {
+        b.classList.toggle("on", b.dataset.icon === icon);
+      });
+    }
+    document.addEventListener("click", function (e) {
+      var pick = e.target.closest(".icon-pick"), toggle = e.target.closest("[data-icon-toggle]");
+      if (pick) {
+        var form = pick.closest("form"), card = pick.closest(".type-card");
+        choose(form, card ? card.querySelector("[data-card-icon]") : form.querySelector("[data-icon-toggle]"), pick.dataset.icon);
+        closeGrids(null);                     // the dropdown closes after choosing
+      } else if (toggle) {
+        var grid = (toggle.closest(".type-card") || toggle.closest("form")).querySelector("[data-icon-grid]");
+        closeGrids(grid);
+        grid.hidden = !grid.hidden;
+      } else if (!e.target.closest("[data-icon-grid]")) {
+        closeGrids(null);                     // a click anywhere else closes it
+      }
+    });
+    function closeGrids(except) {
+      [].forEach.call(document.querySelectorAll("[data-icon-grid]"), function (g) { if (g !== except) g.hidden = true; });
+    }
+    function gridOpen() { return document.querySelector("[data-icon-grid]:not([hidden])"); }
+
+    // Edit: the name turns into a text box inside its card, with the icons under it
+    function setEditing(card, on) {
+      var form = card.querySelector(".type-edit"), box = form.querySelector('input[type="text"]');
+      card.classList.toggle("editing", on);
+      form.hidden = !on;
+      [".type-name", ".type-use", ".type-buttons", ".type-why"].forEach(function (sel) {
+        var el = card.querySelector(sel);
+        if (el) el.hidden = on;
+      });
+      var tile = card.querySelector("[data-card-icon]");
+      tile.disabled = !on;                    // the icon is a dropdown button while editing
+      tile.classList.toggle("pickable", on);
+      closeGrids(null);
+      if (on) { box.focus(); box.select(); }
+      else {                                  // cancelled: name and icon go back
+        box.value = box.dataset.original; form.clearError();
+        choose(form, tile, tile.dataset.original);
+      }
+    }
+    var modal = document.getElementById("typeDelModal"), pending = null;
+    function closeModal() { modal.hidden = true; pending = null; }
+    document.addEventListener("click", function (e) {
+      var open = e.target.closest("[data-edit-open]"), cancel = e.target.closest("[data-edit-cancel]"),
+          del = e.target.closest("[data-delete]");
+      if (open) {
+        [].forEach.call(document.querySelectorAll(".type-card.editing"), function (c) { setEditing(c, false); });
+        setEditing(open.closest(".type-card"), true);
+      } else if (cancel) {
+        setEditing(cancel.closest(".type-card"), false);
+      } else if (del) {                       // ask first, in the app's own popup
+        e.preventDefault();
+        pending = del.closest("form");
+        document.getElementById("typeDelName").textContent = del.dataset.delete;
+        modal.hidden = false;
+        document.getElementById("typeDelCancel").focus();
+      } else if (e.target === modal || e.target.id === "typeDelCancel") {
+        closeModal();
+      } else if (e.target.id === "typeDelOk" && pending) {
+        pending.submit();
+      }
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      if (!modal.hidden) return closeModal();
+      if (gridOpen()) return closeGrids(null);
+      [].forEach.call(document.querySelectorAll(".type-card.editing"), function (c) { setEditing(c, false); });
+    });
+  })();
+</script>
+{% endblock %}
