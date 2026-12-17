@@ -1,3 +1,6 @@
+# Copyright (c) 2026 arth-patel
+# Licensed under the MIT License. See the LICENSE file in the project root.
+# This notice must be kept in all copies of this file.
 """Smoke tests for the web app's security rules (run on the throw-away test
 database set up in conftest.py — never on the real one)."""
 import pytest

@@ -1,3 +1,6 @@
+# Copyright (c) 2026 arth-patel
+# Licensed under the MIT License. See the LICENSE file in the project root.
+# This notice must be kept in all copies of this file.
 """Reset a forgotten password from this computer (for managers).
 
 Employees get their password reset by a manager inside the app (Dashboard ->

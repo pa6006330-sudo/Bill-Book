@@ -1,3 +1,8 @@
+/*
+ * Copyright (c) 2026 arth-patel
+ * Licensed under the MIT License. See the LICENSE file in the project root.
+ * This notice must be kept in all copies of this file.
+ */
 /* Tiny dependency-free chart renderer (canvas 2D) with hover tooltips.
    No third-party library / CDN — everything runs locally and offline. */
 (function () {

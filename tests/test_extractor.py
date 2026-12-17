@@ -1,3 +1,6 @@
+# Copyright (c) 2026 arth-patel
+# Licensed under the MIT License. See the LICENSE file in the project root.
+# This notice must be kept in all copies of this file.
 """Tests for the bill-reading functions (pure text parsing, no DB, no OCR)."""
 import sys
 from pathlib import Path

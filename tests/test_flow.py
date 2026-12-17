@@ -1,3 +1,6 @@
+# Copyright (c) 2026 arth-patel
+# Licensed under the MIT License. See the LICENSE file in the project root.
+# This notice must be kept in all copies of this file.
 """End-to-end tests of the bill workflow: upload -> check details -> save ->
 manager review, plus filters, CSV export, spend limits, notifications,
 password reset and the "no approving your own bill" rule."""
